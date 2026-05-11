@@ -1,0 +1,36 @@
+#cloud-config
+# Repo-wide cloud-init baseline (documentation only — NOT auto-applied).
+# Per-VM cloud-init files at cloud-init/<name>.yaml MUST include the
+# directives below (Lima provision drop-ins do not merge across files).
+#
+# qemu-guest-agent is required on vmType: qemu and must be OMITTED on
+# vmType: vz (vz uses Apple Virtualization.framework, not QEMU).
+package_update: true
+package_upgrade: true
+
+packages:
+  - systemd-zram-generator
+  - qemu-guest-agent       # qemu VMs only — omit on vmType: vz
+
+users:
+  - default
+
+write_files:
+  - path: /etc/systemd/zram-generator.conf
+    permissions: '0644'
+    content: |
+      # Repo-wide default: zram swap = RAM/2, zstd, highest swap priority.
+      [zram0]
+      zram-size = ram / 2
+      compression-algorithm = zstd
+      swap-priority = 100
+
+runcmd:
+  # 4 GiB swap file, lower priority than zram (zram = 100, file = 10).
+  - test -f /swapfile || (fallocate -l 4G /swapfile && chmod 0600 /swapfile && mkswap /swapfile)
+  - grep -qE '^/swapfile[[:space:]]' /etc/fstab || echo '/swapfile none swap sw,pri=10 0 0' >> /etc/fstab
+  - swapon -a
+  - systemctl daemon-reload
+  - systemctl start systemd-zram-setup@zram0.service || true
+  - systemctl enable --now qemu-guest-agent      # qemu VMs only — omit on vmType: vz
+  - echo "cloud-init baseline completed" > /var/log/linux-ai-lab-bootstrap.log

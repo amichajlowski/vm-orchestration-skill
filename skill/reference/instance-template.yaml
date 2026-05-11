@@ -1,0 +1,151 @@
+# Fillable skeleton for lima/instances/<name>.yaml
+# Copy this file to lima/instances/<your-name>.yaml and edit the marked fields.
+# After editing, run `task validate` then `task create VM=<your-name>`.
+#
+# This template is the snapshot-capable default (vmType: qemu).
+# For a snapshot-free, faster VM, see "VZ OVERRIDE" notes inline below.
+
+###############################################################################
+# Hypervisor backend.
+#
+# qemu: snapshots work, ~3-5x slower boot, ~50-70% disk I/O of native.
+# vz:   snapshots return `unimplemented`, near-native everything.
+#
+# VZ OVERRIDE:
+#   Set `vmType: "vz"` and:
+#     - REMOVE `mountType: "reverse-sshfs"` (vz uses virtiofs by default — faster).
+#     - KEEP `networks: [{lima: shared}]` so the vz VM sits on the same
+#       socket_vmnet shared bridge (192.168.105.0/24) as qemu VMs and they
+#       can see each other. vz VMs additionally always carry a built-in
+#       user-mode NIC `enp0s1` (192.168.5.x) for Lima's control plane —
+#       this is mandatory and cannot be removed; treat it as overhead.
+#     - `networks: [{vzNAT: true}]` is FASTER for single-VM internet
+#       throughput but lives on Apple's bridge100 (192.168.64.x), which
+#       is a DIFFERENT bridge from `lima: shared`. Pick `vzNAT` only if
+#       this VM never needs to reach other Lima VMs.
+###############################################################################
+vmType: "qemu"
+arch: "aarch64"
+os: "Linux"
+
+###############################################################################
+# Guest OS image. Default Ubuntu 26.04 LTS ARM64. Pin a different release here
+# if needed; the template URL is the canonical Canonical mirror.
+###############################################################################
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+
+###############################################################################
+# Hardware shape. Repo-wide defaults: 4 vCPU, 2 GiB RAM, 30 GiB disk. Bump
+# memory or disk per workload; rarely need more vCPUs on a single VM.
+###############################################################################
+cpus: 4
+memory: "2GiB"
+disk: "30GiB"
+
+###############################################################################
+# Mount type.
+#
+# reverse-sshfs: required when `vmType: qemu` AND you want snapshots,
+#   because virtfs/9p/virtiofs install QEMU devices that block `savevm`.
+# Drop this line entirely on `vmType: vz` to use the faster default.
+###############################################################################
+mountType: "reverse-sshfs"
+
+###############################################################################
+# Host filesystem mounts.
+#
+# Default: NONE. The host's home directory is NOT exposed to the VM by
+# default — that would let any process in the guest read everything in
+# ~/. Only add a `mounts:` block when this VM actually needs host files,
+# and keep the location as narrow as possible (e.g. "~/code/this-project"
+# rather than "~"). Default to read-only.
+#
+# Examples (uncomment + edit per VM):
+# mounts:
+#   - location: "~/code/this-project"
+#     writable: false
+#   - location: "~/code/scratch"
+#     writable: true
+#
+# Mount the entire home dir only as a deliberate, time-bound exception:
+# mounts:
+#   - location: "~"
+#     writable: false
+###############################################################################
+
+###############################################################################
+# SSH. Loads ~/.ssh/*.pub so you can ssh into the guest with your host keys.
+###############################################################################
+ssh:
+  loadDotSSHPubKeys: true
+
+###############################################################################
+# VM-side network attachment.
+# - `lima: user-v2`  default user-mode NAT (works on both qemu and vz).
+# - `vzNAT: true`    vz-only, slightly faster than user-v2.
+# - `lima: shared`   bridged network shared between Lima VMs (advanced).
+###############################################################################
+networks:
+  - lima: shared
+
+###############################################################################
+# Host port forwards.
+# Uncomment and edit. Each entry maps a guest port to a host port.
+# Changes here can usually be applied with `task stop && task start`
+# (no rebuild required); for safety, prefer `task rebuild`.
+###############################################################################
+# portForwards:
+#   - guestPort: 8080
+#     hostPort: 18080
+#   - guestPortRange: [3000, 3010]
+#     hostIP: "127.0.0.1"
+
+###############################################################################
+# First-boot configuration via cloud-init.
+#
+# Pattern: keep your cloud-init YAML in cloud-init/<name>.yaml so it is
+# independently schema-validated by validate.sh. The Lima provision block
+# here drops it into /etc/cloud/cloud.cfg.d/99-<name>.cfg inside the guest
+# AND explicitly re-runs the relevant cloud-init modules so the directives
+# inside actually take effect.
+#
+# Path: the repo ships a symlink at `lima/instances/cloud-init` pointing to
+# `../../cloud-init`, so the path below has no `..` segments (Lima rejects
+# those) while still resolving to repo-root cloud-init/ via the OS symlink.
+#
+# REPLACE <name> below with the same name as this file (without .yaml).
+###############################################################################
+provision:
+  - mode: data
+    path: /etc/cloud/cloud.cfg.d/99-<name>.cfg
+    overwrite: true
+    file: cloud-init/<name>.yaml
+
+  # Re-run cloud-init against the freshly-dropped config.
+  # Lima's provision:mode:data lands the drop-in AFTER cloud-init's first-boot
+  # pass, so the directives inside (write_files, packages, runcmd) are not
+  # auto-processed. We clear the per-module semaphores and use targeted
+  # `cloud-init single` invocations to re-run only the modules we care about.
+  # `cloud-init modules --mode=config|final` would also re-run scripts_per_boot
+  # which fails on Lima's own cidata mount script (already mounted) and would
+  # abort this block via set -e.
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      DROP_IN=/etc/cloud/cloud.cfg.d/99-<name>.cfg
+      cloud-init schema --config-file "$DROP_IN"
+      INSTANCE_DIR="$(readlink -f /var/lib/cloud/instance)"
+      rm -f "$INSTANCE_DIR/sem/config_write_files"
+      rm -f "$INSTANCE_DIR/sem/config_write_files_deferred"
+      rm -f "$INSTANCE_DIR/sem/config_runcmd"
+      rm -f "$INSTANCE_DIR/sem/config_scripts_user"
+      rm -f "$INSTANCE_DIR/sem/config_package_update_upgrade_install"
+      cloud-init single --name write_files                    --frequency always --file "$DROP_IN"
+      cloud-init single --name package_update_upgrade_install --frequency always --file "$DROP_IN"
+      cloud-init single --name runcmd                         --frequency always --file "$DROP_IN"
+      cloud-init single --name scripts_user                   --frequency always --file "$DROP_IN"
+      echo "<name> bootstrap completed at $(date -u +%FT%TZ)" \
+        > /var/log/<name>-bootstrap.log

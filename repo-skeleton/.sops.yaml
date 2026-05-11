@@ -1,0 +1,5 @@
+# Placeholder for future sops + age secrets.
+# Replace with a real configuration when secrets are introduced.
+# Generate an age key:   age-keygen -o ~/.config/sops/age/keys.txt
+# Then add a creation rule below referencing the public key.
+creation_rules: []

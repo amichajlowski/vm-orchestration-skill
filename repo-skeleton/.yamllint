@@ -1,0 +1,16 @@
+extends: default
+
+rules:
+  # Cloud image URLs and inline Lima image entries exceed 80 cols by design.
+  line-length: disable
+  # Files in this repo intentionally omit the `---` start marker.
+  document-start: disable
+  # cloud-init requires the literal `#cloud-config` first line — no space after `#`.
+  comments: disable
+  comments-indentation: disable
+  # Taskfile inline maps such as `{ VM: "{{.VM}}" }` are idiomatic.
+  braces:
+    min-spaces-inside: 0
+    max-spaces-inside: 1
+  truthy:
+    allowed-values: ['true', 'false', 'on', 'off']

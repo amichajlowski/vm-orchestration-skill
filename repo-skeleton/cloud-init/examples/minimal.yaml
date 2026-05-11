@@ -1,0 +1,14 @@
+#cloud-config
+# Example per-VM cloud-init file.
+# To use: reference from a Lima instance YAML by path "cloud-init/<name>.yaml".
+package_update: true
+package_upgrade: false
+
+users:
+  - default
+
+packages:
+  - htop
+
+runcmd:
+  - echo "minimal example boot complete" > /var/log/example-bootstrap.log

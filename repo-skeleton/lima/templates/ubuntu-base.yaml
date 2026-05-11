@@ -1,0 +1,36 @@
+# Lima base template: Ubuntu LTS ARM64
+# Per-VM instance files in lima/instances/ extend or reference this pattern.
+
+# vmType: vz uses Apple Virtualization.framework — near-native disk I/O (virtio),
+# fast boot, and low idle CPU. No snapshot support (Apple API limitation).
+# Use vmType: qemu per-instance only when snapshots are needed.
+vmType: "vz"
+arch: "aarch64"
+os: "Linux"
+
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+
+cpus: 4
+memory: "2GiB"
+disk: "30GiB"
+
+# No host filesystem mounts by default. The host's home directory is NOT
+# exposed to the VM — opt in per VM by adding a `mounts:` block in
+# lima/instances/<name>.yaml when actually needed. Example:
+#   mounts:
+#     - location: "~"
+#       writable: false
+# Keep mounts narrow (e.g. "~/code/this-project") and read-only when possible.
+
+ssh:
+  loadDotSSHPubKeys: true
+
+# `lima: shared` puts every VM on the socket_vmnet shared bridge
+# (192.168.105.0/24 by default — see `~/.lima/_config/networks.yaml`).
+# This subnet is reachable across qemu and vz VMs alike, so VMs can
+# see each other directly. Requires socket_vmnet installed at
+# /opt/socket_vmnet/ and /etc/sudoers.d/lima present on the host.
+networks:
+  - lima: shared

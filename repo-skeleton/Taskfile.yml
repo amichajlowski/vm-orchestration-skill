@@ -1,0 +1,166 @@
+version: '3'
+
+tasks:
+  validate:
+    desc: Validate Lima, cloud-init, and repository references
+    cmds:
+      - ./scripts/validate.sh
+
+  create:
+    desc: Create and start a Lima VM from lima/instances/<VM>.yaml
+    requires:
+      vars: [VM]
+    cmds:
+      - ./scripts/create-vm.sh "{{.VM}}"
+      - ./scripts/wait-for-ssh.sh "{{.VM}}"
+
+  start:
+    desc: Start an existing VM
+    requires:
+      vars: [VM]
+    cmds:
+      - limactl start "{{.VM}}"
+
+  stop:
+    desc: Stop a VM
+    requires:
+      vars: [VM]
+    cmds:
+      - limactl stop "{{.VM}}"
+
+  shell:
+    desc: Open a shell into the VM
+    requires:
+      vars: [VM]
+    cmds:
+      - limactl shell "{{.VM}}"
+
+  info:
+    desc: Show VM information
+    requires:
+      vars: [VM]
+    cmds:
+      - ./scripts/vm-info.sh "{{.VM}}"
+
+  destroy:
+    desc: Delete a VM
+    prompt: "This will delete VM '{{.VM}}'. Continue?"
+    requires:
+      vars: [VM]
+    cmds:
+      - ./scripts/delete-vm.sh "{{.VM}}"
+
+  rebuild:
+    desc: Validate, then delete and recreate a VM from code. Discards VM-local state and snapshots.
+    prompt: "This will delete and recreate VM '{{.VM}}' and may discard VM-local state and snapshots. Continue?"
+    requires:
+      vars: [VM]
+    cmds:
+      - ./scripts/validate.sh
+      - task: destroy
+        vars: { VM: "{{.VM}}" }
+      - task: create
+        vars: { VM: "{{.VM}}" }
+
+  upgrade:
+    desc: |
+      Upgrade installed packages inside a running VM (apt-get dist-upgrade).
+      Narrow scope: package versions only — no config changes, no new packages.
+      Use after `task create` or for mid-cycle security updates without rebuilding.
+    requires:
+      vars: [VM]
+    cmds:
+      - ./scripts/upgrade-vm.sh "{{.VM}}"
+
+  snapshot:
+    desc: Create a VM snapshot
+    requires:
+      vars: [VM, NAME]
+    cmds:
+      - limactl snapshot create "{{.VM}}" --tag "{{.NAME}}"
+
+  revert:
+    desc: Revert a VM to a snapshot
+    prompt: "This will revert VM '{{.VM}}' to snapshot '{{.NAME}}'. Continue?"
+    requires:
+      vars: [VM, NAME]
+    cmds:
+      - limactl snapshot apply "{{.VM}}" --tag "{{.NAME}}"
+
+  snapshots:
+    desc: List VM snapshots
+    requires:
+      vars: [VM]
+    cmds:
+      - limactl snapshot list "{{.VM}}"
+
+  delete-snapshot:
+    desc: Delete a VM snapshot
+    prompt: "This will delete snapshot '{{.NAME}}' from VM '{{.VM}}'. Continue?"
+    requires:
+      vars: [VM, NAME]
+    cmds:
+      - limactl snapshot delete "{{.VM}}" --tag "{{.NAME}}"
+
+  # --- Diagnostics (read-only) ---
+
+  list:
+    desc: List all Lima VMs known to this host (read-only).
+    cmds:
+      - limactl list
+
+  logs:
+    desc: |
+      Tail the host-side serial and HA logs for a VM (read-only).
+      Use after a failed `task create` to see boot output.
+    requires:
+      vars: [VM]
+    cmds:
+      - ./scripts/vm-logs.sh "{{.VM}}"
+
+  doctor:
+    desc: |
+      Host preflight check. Verifies Lima, Task, socket_vmnet, sudoers,
+      cloud-init CLI (optional), and macOS settings needed by this repo.
+    cmds:
+      - ./scripts/doctor.sh
+
+  ip:
+    desc: |
+      Print SSH endpoint plus in-guest IPv4 interfaces for a VM.
+      Useful for cross-VM addressing on the lima:shared bridge.
+    requires:
+      vars: [VM]
+    cmds:
+      - ./scripts/vm-ip.sh "{{.VM}}"
+
+  ssh-config:
+    desc: |
+      Print the path and contents of a VM's generated SSH config file.
+      Suitable for `Include` in ~/.ssh/config or for IDE remote-SSH plugins
+      (VSCode Remote-SSH, JetBrains Gateway, etc.).
+    requires:
+      vars: [VM]
+    cmds:
+      - ./scripts/vm-ssh-config.sh "{{.VM}}"
+
+  cp:
+    desc: |
+      Copy files between host and guest via `limactl copy`.
+      Reference the VM with the `<name>:` prefix on whichever side it lives.
+      Examples:
+        task cp SRC=./local.txt DST=test2:/tmp/local.txt
+        task cp SRC=test2:/var/log/syslog DST=./syslog
+    requires:
+      vars: [SRC, DST]
+    cmds:
+      - limactl copy "{{.SRC}}" "{{.DST}}"
+
+  prune-cache:
+    desc: |
+      Prune Lima's cloud-image and template cache under
+      ~/Library/Caches/lima. Keeps anything still referenced by an
+      instance or template (--keep-referred). Read sizes first via
+      `task doctor`.
+    cmds:
+      - limactl prune --keep-referred

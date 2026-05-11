@@ -1,0 +1,17 @@
+# Lima runtime state lives in ~/.lima, not in the repo.
+# This .gitignore protects against accidental in-repo Lima state.
+.lima/
+
+# macOS noise
+.DS_Store
+
+# Editor noise
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Secrets — sops-encrypted files are tracked; plaintext is not.
+*.dec.yaml
+*.dec.json
+secrets.yaml
